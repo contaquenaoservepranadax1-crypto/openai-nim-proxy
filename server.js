@@ -63,14 +63,12 @@ const MODEL_MAPPING = {
   'm3': 'minimaxai/minimax-m3.1-flash',
 };
 
-// ─── Fallback Chain ──────────────────────────────────────────────────────────
+// ─── Retry Config ────────────────────────────────────────────────────────────
 
-const FALLBACK_MODELS = [
-  'nvidia/llama-3.3-nemotron-super-49b-v1.5',
-  'meta/llama-3.3-70b-instruct',
-  'google/gemma-4-31b-it',
-  'mistralai/mistral-nemotron'
-];
+// Erros temporários: o proxy tenta de novo o MESMO modelo antes de desistir
+const RETRYABLE_STATUS = [502, 503, 504, 529];
+const MAX_ATTEMPTS = 4;
+const RETRY_DELAY_MS = 3000;
 
 // ─── Reasoning Subsystem ─────────────────────────────────────────────────────
 
@@ -422,54 +420,48 @@ function safeWrite(res, data) {
   return false;
 }
 
-// ─── Fallback Caller com Retry 504 ───────────────────────────────────────────
+// ─── Caller com Retry (sem fallback) ─────────────────────────────────────────
 
-async function callWithFallback(baseRequest, models, enableThinking, clientReasoningEffort, hasTools) {
+async function callWithRetry(baseRequest, model, enableThinking, clientReasoningEffort, hasTools) {
   let lastError = null;
 
-  for (const model of models) {
-    let attempts = 0;
-    const maxAttempts = 2;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      const reasoningPayload = getReasoningPayload(model, enableThinking, clientReasoningEffort, hasTools);
 
-    while (attempts < maxAttempts) {
-      attempts++;
-      try {
-        const reasoningPayload = getReasoningPayload(model, enableThinking, clientReasoningEffort, hasTools);
-
-        const response = await axios.post(
-          `${NIM_API_BASE}/chat/completions`,
-          { ...baseRequest, model, ...reasoningPayload },
-          {
-            headers: { Authorization: `Bearer ${NIM_API_KEY}`, 'Content-Type': 'application/json' },
-            responseType: 'stream',
-            timeout: REQUEST_TIMEOUT_MS
-          }
-        );
-
-        console.log('[PROXY] Model used:', model);
-        return { response, model };
-
-      } catch (err) {
-        lastError = err;
-        const status = err.response?.status;
-
-        if (status === 504 && attempts < maxAttempts) {
-          console.warn(`[RETRY] Model ${model} returned 504, retrying (attempt ${attempts})...`);
-          await new Promise(r => setTimeout(r, 2000));
-          continue;
+      const response = await axios.post(
+        `${NIM_API_BASE}/chat/completions`,
+        { ...baseRequest, model, ...reasoningPayload },
+        {
+          headers: { Authorization: `Bearer ${NIM_API_KEY}`, 'Content-Type': 'application/json' },
+          responseType: 'stream',
+          timeout: REQUEST_TIMEOUT_MS
         }
+      );
 
-        console.warn(
-          `[FALLBACK] Model failed: ${model}`,
-          status,
-          err.response?.data?.error?.message || err.message
-        );
-        break;
+      console.log('[PROXY] Model used:', model);
+      return { response, model };
+
+    } catch (err) {
+      lastError = err;
+      const status = err.response?.status;
+
+      if (RETRYABLE_STATUS.includes(status) && attempt < MAX_ATTEMPTS) {
+        console.warn(`[RETRY] Model ${model} returned ${status}, retrying (attempt ${attempt}/${MAX_ATTEMPTS})...`);
+        await new Promise(r => setTimeout(r, RETRY_DELAY_MS));
+        continue;
       }
+
+      console.warn(
+        `[ERROR] Model failed: ${model}`,
+        status,
+        err.response?.data?.error?.message || err.message
+      );
+      break;
     }
   }
 
-  throw lastError || new Error('All models failed');
+  throw lastError || new Error('Request failed');
 }
 
 // ─── Debug Page ──────────────────────────────────────────────────────────────
@@ -551,7 +543,6 @@ app.post('/v1/chat/completions', async (req, res) => {
     saveDebugEntry(req.body);
 
     const primaryModel = MODEL_MAPPING[model] || 'nvidia/llama-3.3-nemotron-super-49b-v1.5';
-    const modelChain = [primaryModel, ...FALLBACK_MODELS];
     const limitedMessages = limitMessagesByTokens(messages, MAX_CONTEXT_TOKENS);
 
     const baseRequest = {
@@ -561,9 +552,9 @@ app.post('/v1/chat/completions', async (req, res) => {
       stream: true
     };
 
-    const { response, model: usedModel } = await callWithFallback(
+    const { response, model: usedModel } = await callWithRetry(
       baseRequest,
-      modelChain,
+      primaryModel,
       ENABLE_THINKING_MODE,
       req.body.reasoning_effort,
       !!req.body.tools
