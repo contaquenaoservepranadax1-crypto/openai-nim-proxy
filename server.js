@@ -234,7 +234,7 @@ function getReasoningPayload(model, enableThinking, clientReasoningEffort, hasTo
 
     case 'stepfun-ai/step-3.7-flash': {
       if (!enableThinking) return {};
-      return { chat_template_kwargs: { thinking: true } };
+      return { chat_template_kwargs: { thinking: false } };
     }
 
     case 'moonshotai/kimi-k3.1-pro': {
