@@ -240,7 +240,7 @@ function getReasoningPayload(model, enableThinking, clientReasoningEffort, hasTo
     case 'moonshotai/kimi-k3.1-pro': {
       // Tenta desligar o raciocínio do Kimi (menos voltas, mais tokens para a resposta).
       // Se a NIM devolver erro 400, remova este case.
-      return { chat_template_kwargs: { thinking: false } };
+      return { chat_template_kwargs: { thinking: true } };
     }
 
     default:
