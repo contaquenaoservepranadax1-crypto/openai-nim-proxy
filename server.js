@@ -219,13 +219,10 @@ function getReasoningPayload(model, enableThinking, clientReasoningEffort, hasTo
       return {};
     }
 
-    case 'z-ai/glm-5.2': {
-      const payload = {
-        thinking: { type: enableThinking ? 'enabled' : 'disabled' }
-      };
-      if (enableThinking && effort) payload.reasoning_effort = effort;
-      return payload;
-    }
+    case 'z-ai/glm-5.3': {
+      // true = liga o raciocínio | false = desliga
+      return { chat_template_kwargs: { thinking: false } };
+        }
 
     case 'google/gemma-4-31b-it': {
       if (!enableThinking) return {};
