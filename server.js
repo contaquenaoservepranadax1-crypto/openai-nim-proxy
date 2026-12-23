@@ -220,8 +220,8 @@ function getReasoningPayload(model, enableThinking, clientReasoningEffort, hasTo
     }
 
     case 'z-ai/glm-5.3': {
-      // true = liga o raciocínio | false = desliga
-      return { chat_template_kwargs: { thinking: false } };
+      // reasoning_effort: low | high | max
+      return { reasoning_effort: 'low' };
         }
 
     case 'google/gemma-4-31b-it': {
