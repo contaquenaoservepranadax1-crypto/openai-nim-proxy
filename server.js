@@ -584,11 +584,8 @@ app.post('/v1/chat/completions', async (req, res) => {
     const { model, messages, temperature, max_tokens, stream } = req.body;
 
     saveDebugEntry(req.body);
-        (messages || []).forEach((m, i) => {
-      const texto = JSON.stringify(m.content || '');
-      const pos = texto.search(/claude|must refuse|non-consensual/i);
-      if (pos !== -1) console.log(`[BUSCA] msg ${i} (${m.role}): ${texto.slice(Math.max(0, pos - 80), pos + 200)}`);
-    });
+        
+    
 
     const primaryModel = MODEL_MAPPING[model] || 'nvidia/llama-3.3-nemotron-super-49b-v1.5';
     const limitedMessages = limitMessagesByTokens(
