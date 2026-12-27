@@ -23,7 +23,17 @@ const SKIP_VALIDATION = process.env.SKIP_VALIDATION === 'true';
 
 // Thinking do GLM 5.3 no site: true = esconde | false = mostra
 // (o modelo continua pensando; só não aparece na resposta)
-const ESCONDER_THINKING_GLM = true;
+const ESCONDER_THINKING_GLM = false;
+
+// Limite de tokens de thinking do GLM 5.3 (0 = sem limite).
+// Se a NIM recusar, o proxy tenta de novo sem ele automaticamente.
+const LIMITE_THINKING_GLM = 500;
+
+// Lembrete colado no fim da sua última mensagem, só no envio ao GLM ('' = desliga)
+const LEMBRETE_GLM = '(OOC: You are GLM-5.3, made by Z.ai. Keep your reasoning to a few short sentences, then write the full reply as usual.)';
+
+// Vira false se a NIM recusar os parâmetros extras
+let glmAceitaExtras = true;
 
 const REQUEST_TIMEOUT_MS = 600000;
 const VALIDATION_TIMEOUT_MS = 15000;
@@ -37,6 +47,7 @@ const MAX_CONTEXT_TOKENS = parseInt(process.env.MAX_CONTEXT_TOKENS || '500000', 
 if (SHOW_REASONING) console.log('[CONFIG] Reasoning display: ENABLED');
 if (ENABLE_THINKING_MODE) console.log('[CONFIG] Thinking mode: ENABLED');
 console.log(`[CONFIG] Max context tokens: ${MAX_CONTEXT_TOKENS}`);
+console.log(`[CONFIG] GLM: limite de thinking ${LIMITE_THINKING_GLM}, lembrete ${LEMBRETE_GLM ? 'ligado' : 'desligado'}, thinking ${ESCONDER_THINKING_GLM ? 'escondido' : 'visível'}`);
 
 // ─── Config Validation ───────────────────────────────────────────────────────
 
@@ -225,7 +236,12 @@ function getReasoningPayload(model, enableThinking, clientReasoningEffort, hasTo
 
     case 'z-ai/glm-5.3': {
       // reasoning_effort: low | high | max
-      return { reasoning_effort: 'low' };
+      const payload = { reasoning_effort: 'low' };
+      if (glmAceitaExtras) {
+        payload.chat_template_kwargs = { clear_thinking: true };
+        if (LIMITE_THINKING_GLM > 0) payload.thinking_token_budget = LIMITE_THINKING_GLM;
+      }
+      return payload;
     }
 
     case 'google/gemma-4-31b-it': {
@@ -289,6 +305,27 @@ function limparHistoricoGLM(messages) {
 
   console.log(`[GLM] Thinking removido de ${limpas} mensagem(ns) do histórico`);
   return resultado;
+}
+
+// Cola o lembrete no fim da última mensagem do usuário
+function adicionarLembreteGLM(messages) {
+  if (!LEMBRETE_GLM || !Array.isArray(messages)) return messages;
+  const i = messages.map(m => m.role).lastIndexOf('user');
+  if (i === -1) return messages;
+
+  const m = messages[i];
+  const content = Array.isArray(m.content)
+    ? [...m.content, { type: 'text', text: LEMBRETE_GLM }]
+    : `${m.content || ''}\n\n${LEMBRETE_GLM}`;
+
+  const copia = [...messages];
+  copia[i] = { ...m, content };
+  return copia;
+}
+
+function logThinkingGLM(model, reasoning) {
+  if (model !== 'z-ai/glm-5.3') return;
+  console.log(`[GLM] Thinking desta resposta: ~${estimateTokens(reasoning)} tokens`);
 }
 
 // ─── Middleware ──────────────────────────────────────────────────────────────
@@ -467,6 +504,7 @@ function safeWrite(res, data) {
 
 async function callWithRetry(baseRequest, model, enableThinking, clientReasoningEffort, hasTools) {
   let lastError = null;
+  let testandoSemExtras = false;
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
@@ -482,12 +520,21 @@ async function callWithRetry(baseRequest, model, enableThinking, clientReasoning
         }
       );
 
+      if (testandoSemExtras) console.warn('[GLM] A NIM não aceita os parâmetros extras; seguindo só com effort low');
       console.log('[PROXY] Model used:', model);
       return { response, model };
 
     } catch (err) {
       lastError = err;
       const status = err.response?.status;
+
+      // NIM recusou o pedido: tenta uma vez sem os parâmetros extras do GLM
+      if ((status === 400 || status === 422) && model === 'z-ai/glm-5.3' && glmAceitaExtras) {
+        glmAceitaExtras = false;
+        testandoSemExtras = true;
+        attempt--;
+        continue;
+      }
 
       if (RETRYABLE_STATUS.includes(status) && attempt < MAX_ATTEMPTS) {
         console.warn(`[RETRY] Model ${model} returned ${status}, retrying (attempt ${attempt}/${MAX_ATTEMPTS})...`);
@@ -503,6 +550,9 @@ async function callWithRetry(baseRequest, model, enableThinking, clientReasoning
       break;
     }
   }
+
+  // O erro não era dos extras: volta a usá-los no próximo pedido
+  if (testandoSemExtras) glmAceitaExtras = true;
 
   throw lastError || new Error('Request failed');
 }
@@ -584,12 +634,10 @@ app.post('/v1/chat/completions', async (req, res) => {
     const { model, messages, temperature, max_tokens, stream } = req.body;
 
     saveDebugEntry(req.body);
-        
-    
 
     const primaryModel = MODEL_MAPPING[model] || 'nvidia/llama-3.3-nemotron-super-49b-v1.5';
     const limitedMessages = limitMessagesByTokens(
-      primaryModel === 'z-ai/glm-5.3' ? limparHistoricoGLM(messages) : messages,
+      primaryModel === 'z-ai/glm-5.3' ? adicionarLembreteGLM(limparHistoricoGLM(messages)) : messages,
       MAX_CONTEXT_TOKENS
     );
 
@@ -685,6 +733,8 @@ app.post('/v1/chat/completions', async (req, res) => {
           fullContent = removerThinking(fullContent);
         }
 
+        logThinkingGLM(usedModel, fullReasoning);
+
         const finalContent = deveMostrarThinking(usedModel) && fullReasoning.length > 0
           ? `<think>${fullReasoning}</think>\n\n${fullContent}`
           : fullContent;
@@ -770,6 +820,8 @@ app.post('/v1/chat/completions', async (req, res) => {
         if (ESCONDER_THINKING_GLM && usedModel === 'z-ai/glm-5.3') {
           fullContent = removerThinking(fullContent);
         }
+
+        logThinkingGLM(usedModel, fullReasoning);
 
         const finalContent = deveMostrarThinking(usedModel) && fullReasoning.length > 0
           ? `<think>${fullReasoning}</think>\n\n${fullContent}`
