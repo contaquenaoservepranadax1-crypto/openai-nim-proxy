@@ -21,6 +21,10 @@ const SHOW_REASONING = process.env.SHOW_REASONING === 'true';
 const ENABLE_THINKING_MODE = process.env.ENABLE_THINKING_MODE === 'true';
 const SKIP_VALIDATION = process.env.SKIP_VALIDATION === 'true';
 
+// Thinking do GLM 5.3 no site: true = esconde | false = mostra
+// (o modelo continua pensando; só não aparece na resposta)
+const ESCONDER_THINKING_GLM = true;
+
 const REQUEST_TIMEOUT_MS = 600000;
 const VALIDATION_TIMEOUT_MS = 15000;
 const MAX_BUFFER_SIZE = 1024 * 1024; // 1MB
@@ -222,7 +226,7 @@ function getReasoningPayload(model, enableThinking, clientReasoningEffort, hasTo
     case 'z-ai/glm-5.3': {
       // reasoning_effort: low | high | max
       return { reasoning_effort: 'low' };
-        }
+    }
 
     case 'google/gemma-4-31b-it': {
       if (!enableThinking) return {};
@@ -243,6 +247,11 @@ function getReasoningPayload(model, enableThinking, clientReasoningEffort, hasTo
     default:
       return {};
   }
+}
+
+function deveMostrarThinking(model) {
+  if (ESCONDER_THINKING_GLM && model === 'z-ai/glm-5.3') return false;
+  return SHOW_REASONING;
 }
 
 // ─── Middleware ──────────────────────────────────────────────────────────────
@@ -630,7 +639,7 @@ app.post('/v1/chat/completions', async (req, res) => {
           }
         }
 
-        const finalContent = SHOW_REASONING && fullReasoning.length > 0
+        const finalContent = deveMostrarThinking(usedModel) && fullReasoning.length > 0
           ? `<think>${fullReasoning}</think>\n\n${fullContent}`
           : fullContent;
 
@@ -712,7 +721,7 @@ app.post('/v1/chat/completions', async (req, res) => {
         if (flushed.reasoning) fullReasoning += flushed.reasoning;
         if (flushed.content) fullContent += flushed.content;
 
-        const finalContent = SHOW_REASONING && fullReasoning.length > 0
+        const finalContent = deveMostrarThinking(usedModel) && fullReasoning.length > 0
           ? `<think>${fullReasoning}</think>\n\n${fullContent}`
           : fullContent;
 
