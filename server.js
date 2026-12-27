@@ -254,6 +254,43 @@ function deveMostrarThinking(model) {
   return SHOW_REASONING;
 }
 
+// Remove blocos <think>...</think> de um texto
+function removerThinking(texto) {
+  if (typeof texto !== 'string' || !/<\/think(ing)?>/i.test(texto)) return texto;
+  return texto
+    .replace(/<think(ing)?>[\s\S]*?<\/think(ing)?>/gi, '')
+    // sobrou só a tag de fechamento: tudo antes dela é thinking
+    .replace(/^[\s\S]*<\/think(ing)?>/i, '')
+    .trim();
+}
+
+// Tira o thinking das respostas antigas do bot, para o GLM não imitar
+function limparHistoricoGLM(messages) {
+  if (!Array.isArray(messages)) return messages;
+  let limpas = 0;
+  const resultado = [];
+
+  for (const m of messages) {
+    if (m.role !== 'assistant') { resultado.push(m); continue; }
+
+    const content = Array.isArray(m.content)
+      ? m.content.map(p => (p?.type === 'text' ? { ...p, text: removerThinking(p.text) } : p))
+      : removerThinking(m.content);
+
+    const { reasoning, reasoning_content, ...resto } = m;
+    const mudou = JSON.stringify(content) !== JSON.stringify(m.content) || !!reasoning || !!reasoning_content;
+    if (!mudou) { resultado.push(m); continue; }
+
+    limpas++;
+    // Mensagem que era só thinking: não sobra nada para enviar
+    if (content === '' && !m.tool_calls) continue;
+    resultado.push({ ...resto, content });
+  }
+
+  console.log(`[GLM] Thinking removido de ${limpas} mensagem(ns) do histórico`);
+  return resultado;
+}
+
 // ─── Middleware ──────────────────────────────────────────────────────────────
 
 app.use(cors());
@@ -549,7 +586,10 @@ app.post('/v1/chat/completions', async (req, res) => {
     saveDebugEntry(req.body);
 
     const primaryModel = MODEL_MAPPING[model] || 'nvidia/llama-3.3-nemotron-super-49b-v1.5';
-    const limitedMessages = limitMessagesByTokens(messages, MAX_CONTEXT_TOKENS);
+    const limitedMessages = limitMessagesByTokens(
+      primaryModel === 'z-ai/glm-5.3' ? limparHistoricoGLM(messages) : messages,
+      MAX_CONTEXT_TOKENS
+    );
 
     const baseRequest = {
       messages: limitedMessages,
@@ -639,6 +679,10 @@ app.post('/v1/chat/completions', async (req, res) => {
           }
         }
 
+        if (ESCONDER_THINKING_GLM && usedModel === 'z-ai/glm-5.3') {
+          fullContent = removerThinking(fullContent);
+        }
+
         const finalContent = deveMostrarThinking(usedModel) && fullReasoning.length > 0
           ? `<think>${fullReasoning}</think>\n\n${fullContent}`
           : fullContent;
@@ -720,6 +764,10 @@ app.post('/v1/chat/completions', async (req, res) => {
         const flushed = normalizer.flush();
         if (flushed.reasoning) fullReasoning += flushed.reasoning;
         if (flushed.content) fullContent += flushed.content;
+
+        if (ESCONDER_THINKING_GLM && usedModel === 'z-ai/glm-5.3') {
+          fullContent = removerThinking(fullContent);
+        }
 
         const finalContent = deveMostrarThinking(usedModel) && fullReasoning.length > 0
           ? `<think>${fullReasoning}</think>\n\n${fullContent}`
