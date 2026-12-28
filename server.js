@@ -221,7 +221,7 @@ function getReasoningPayload(model, enableThinking, clientReasoningEffort, hasTo
 
     case 'z-ai/glm-5.3-flash': {
       // reasoning_effort: low | high | max
-      return { reasoning_effort: 'low' };
+      return { reasoning_effort: 'high' };
     }
 
     case 'google/gemma-4-31b-it': {
