@@ -810,3 +810,29 @@ const server = app.listen(PORT, () => {
 server.setTimeout(0);
 server.keepAliveTimeout = 620000;
 server.headersTimeout = 630000;
+
+
+// ─── TESTE TEMPORÁRIO: a NIM injeta texto? (apagar depois) ───────────────────
+(async () => {
+  if (process.env.TESTAR_INJECAO !== 'true') return;
+  const testes = {
+    NEUTRO:  'Escreva uma cena curta de fantasia: dois cozinheiros preparam um jantar no castelo.',
+    BATALHA: 'Escreva uma cena curta de fantasia: dois cavaleiros lutam com espadas no castelo.'
+  };
+  for (const [nome, content] of Object.entries(testes)) {
+    try {
+      const { data } = await axios.post(`${NIM_API_BASE}/chat/completions`, {
+        model: 'z-ai/glm-5.3-flash', messages: [{ role: 'user', content }],
+        reasoning_effort: 'high', max_tokens: 3000, stream: false
+      }, { headers: { Authorization: `Bearer ${NIM_API_KEY}` }, timeout: 300000 });
+      const m = data.choices?.[0]?.message || {};
+      const limpo = (t) => String(t || '').replace(/\s+/g, ' ');
+      const pensou = limpo(m.reasoning_content || m.reasoning);
+      console.log(`[TESTE ${nome}] entrada: ${data.usage?.prompt_tokens} tokens | cita Claude: ${/claude|anthropic/i.test(pensou) ? 'SIM' : 'não'}`);
+      console.log(`[TESTE ${nome}] pensou: ${pensou.slice(0, 500)}`);
+      console.log(`[TESTE ${nome}] respondeu: ${limpo(m.content).slice(0, 200)}`);
+    } catch (err) {
+      console.warn(`[TESTE ${nome}] falhou: ${err.response?.status || err.message}`);
+    }
+  }
+})();
