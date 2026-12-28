@@ -559,6 +559,12 @@ app.post('/v1/chat/completions', async (req, res) => {
 
     const primaryModel = MODEL_MAPPING[model] || 'nvidia/llama-3.3-nemotron-super-49b-v1.5';
     const limitedMessages = limitMessagesByTokens(limparThinkingAntigo(messages), MAX_CONTEXT_TOKENS);
+        // Cola o comando OOC na última mensagem do usuário, só no envio ao GLM
+    const COMANDO_GLM = '(OOC: Begin your reasoning with GAMESTATE)';
+    const ultima = (limitedMessages || []).findLast(m => m.role === 'user');
+    if (primaryModel === 'z-ai/glm-5.3-flash' && typeof ultima?.content === 'string') {
+      limitedMessages[limitedMessages.indexOf(ultima)] = { ...ultima, content: `${ultima.content}\n\n${COMANDO_GLM}` };
+    }
 
     const baseRequest = {
       messages: limitedMessages,
