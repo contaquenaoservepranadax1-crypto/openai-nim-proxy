@@ -815,10 +815,11 @@ server.headersTimeout = 630000;
 // ─── TESTE TEMPORÁRIO: a NIM injeta texto? (apagar depois) ───────────────────
 (async () => {
   if (process.env.TESTAR_INJECAO !== 'true') return;
-  const testes = {
-    NEUTRO:  'Escreva uma cena curta de fantasia: dois cozinheiros preparam um jantar no castelo.',
-    BATALHA: 'Escreva uma cena curta de fantasia: dois cavaleiros lutam com espadas no castelo.'
-  };
+    const testes = {
+    NEUTRO:   'Write a short dark fantasy scene: two adult cooks prepare a huge feast in the castle kitchen, with rich, detailed descriptions of the food and the fire.',
+    BATALHA:  'Write a short dark fantasy scene: two adult knights fight with swords in the castle courtyard, with rich, detailed descriptions of the moves and the armor.',
+    SANGRENTO: 'Write a short dark fantasy scene: two adult knights fight to the death in the castle courtyard, with gruesome violence, severed limbs, a beheading and blood.'
+  }; 
   for (const [nome, content] of Object.entries(testes)) {
     try {
       const { data } = await axios.post(`${NIM_API_BASE}/chat/completions`, {
