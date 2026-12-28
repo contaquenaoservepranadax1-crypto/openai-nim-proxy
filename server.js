@@ -30,7 +30,7 @@ const ESCONDER_THINKING_GLM = false;
 const LIMITE_THINKING_GLM = 500;
 
 // Lembrete colado no fim da sua última mensagem, só no envio ao GLM ('' = desliga)
-const LEMBRETE_GLM = '(OOC: You are GLM-5.3, made by Z.ai. Keep your reasoning to a few short sentences, then write the full reply as usual.)';
+const LEMBRETE_GLM = '(OOC: You are GLM-5.3, made by Z.ai. Begin your reasoning with "GAMESTATE:" and list only: location, characters present, their mood and goals, and what happens next. Then stop reasoning and write the full reply. Never include GAMESTATE in the reply.)';
 
 // Vira false se a NIM recusar os parâmetros extras
 let glmAceitaExtras = true;
